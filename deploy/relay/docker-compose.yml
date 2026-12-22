@@ -1,0 +1,26 @@
+# One relay, on a machine with a public address. Copy this folder there, fill in
+# .env from .env.example, then docker compose up -d.
+services:
+  relay:
+    # built from znet, see traversal-server/Dockerfile there
+    image: ${RELAY_IMAGE:-znet-traversal}
+    # Docker's own network would hide the peers' addresses from it
+    network_mode: host
+    command: ["--id", "${RELAY_ID}", "--port", "${RELAY_PORT:-5002}", "--load-file", "/run/relay/load"]
+    environment:
+      ZNET_RELAY_KEYS: ${ZMUSTR_RELAY_KEYS}
+    volumes: [state:/run/relay]
+    restart: unless-stopped
+
+  report:
+    image: curlimages/curl:8.17.0
+    user: root
+    entrypoint: ["/bin/sh", "/report.sh"]
+    env_file: .env
+    volumes:
+      - ./report.sh:/report.sh:ro
+      - state:/run/relay
+    restart: unless-stopped
+
+volumes:
+  state:

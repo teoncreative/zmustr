@@ -1,0 +1,11 @@
+{
+  "queues": {
+    "coop": {
+      "players": [2, 4],
+      "start_below_max_after": 20,
+      "same": ["map", "difficulty"],
+      "widen": [{ "after": 30, "drop": "map" }]
+    }
+  },
+  "lobbies": { "max_players": 4 }
+}

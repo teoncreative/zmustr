@@ -1,0 +1,274 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Game",
+  "description": "Everything the service has to know about one game. Holds no secrets: the\nsame file ships inside the game.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "description": "For editors, which then complete and check the file.",
+      "type": "string"
+    },
+    "auth": {
+      "$ref": "#/$defs/Auth",
+      "default": {
+        "device": true,
+        "steam": null
+      }
+    },
+    "endpoint": {
+      "description": "Where the game finds the service. Only the game reads it.",
+      "type": "string",
+      "default": ""
+    },
+    "game": {
+      "description": "Has to match the file name when given.",
+      "type": "string",
+      "default": ""
+    },
+    "lobbies": {
+      "$ref": "#/$defs/Lobbies",
+      "default": {
+        "code_length": 6,
+        "enabled": true,
+        "max_players": 8,
+        "topology": "star"
+      }
+    },
+    "queues": {
+      "description": "Players in one queue only ever meet each other.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Queue"
+      },
+      "default": {}
+    },
+    "relay": {
+      "$ref": "#/$defs/RelayRules",
+      "default": {
+        "enabled": true,
+        "max_kbps_per_pair": 256
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "Auth": {
+      "description": "How players prove who they are.",
+      "type": "object",
+      "properties": {
+        "device": {
+          "description": "A key pair the game creates on first start. Nobody has to sign up.",
+          "type": "boolean",
+          "default": true
+        },
+        "steam": {
+          "description": "Needs a publisher key in `ZMUSTR_STEAM_KEY_<GAME>`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Steam"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "Lobbies": {
+      "type": "object",
+      "properties": {
+        "code_length": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 6,
+          "minimum": 0
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "max_players": {
+          "type": "integer",
+          "format": "uint32",
+          "default": 8,
+          "minimum": 0
+        },
+        "topology": {
+          "$ref": "#/$defs/Topology",
+          "default": "star"
+        }
+      },
+      "additionalProperties": false
+    },
+    "Near": {
+      "type": "object",
+      "properties": {
+        "at_most": {
+          "description": "Where it stops growing.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double",
+          "default": null
+        },
+        "grow": {
+          "description": "How much `within` grows per second of waiting.",
+          "type": "number",
+          "format": "double",
+          "default": 0.0
+        },
+        "within": {
+          "description": "Largest difference inside a match.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "within"
+      ]
+    },
+    "Queue": {
+      "type": "object",
+      "properties": {
+        "history": {
+          "description": "Keeps finished matches in the database.",
+          "type": "boolean",
+          "default": false
+        },
+        "near": {
+          "description": "Number attributes that have to be close, a rating for example.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Near"
+          },
+          "default": {}
+        },
+        "players": {
+          "description": "Fewest and most players in a match.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
+        "same": {
+          "description": "Attributes everybody in a match has to agree on.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "start_below_max_after": {
+          "description": "Seconds after which a match may start without being full.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 15,
+          "minimum": 0
+        },
+        "teams": {
+          "description": "Splits a match into this many teams of equal size. A party always stays\nin one team.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 1,
+          "minimum": 0
+        },
+        "timeout": {
+          "description": "Seconds until the search gives up.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 300,
+          "minimum": 0
+        },
+        "topology": {
+          "$ref": "#/$defs/Topology",
+          "default": "star"
+        },
+        "widen": {
+          "description": "Stops insisting on an attribute after a while.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Widen"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "players"
+      ]
+    },
+    "RelayRules": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "max_kbps_per_pair": {
+          "description": "Both directions together, zero for no limit. Small messages cost more than\ntheir size: 60 a second of 60 bytes are 29 kbit/s and take 63.",
+          "type": "integer",
+          "format": "uint32",
+          "default": 256,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Steam": {
+      "type": "object",
+      "properties": {
+        "app_id": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "app_id"
+      ]
+    },
+    "Topology": {
+      "oneOf": [
+        {
+          "description": "Everybody connects to one player.",
+          "type": "string",
+          "const": "star"
+        },
+        {
+          "description": "Everybody connects to everybody.",
+          "type": "string",
+          "const": "mesh"
+        }
+      ]
+    },
+    "Widen": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "Seconds of waiting.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "drop": {
+          "description": "Name from `same`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "after",
+        "drop"
+      ]
+    }
+  }
+}

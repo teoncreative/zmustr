@@ -1,0 +1,50 @@
+# docker compose up -d --scale zmustr=3
+services:
+  haproxy:
+    image: haproxy:3.2-alpine
+    user: root
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./certs:/etc/haproxy/certs:ro
+    depends_on: [zmustr]
+    restart: unless-stopped
+
+  zmustr:
+    image: ${ZMUSTR_IMAGE:-zmustr}
+    build: ..
+    command: serve --config /etc/zmustr/service.toml
+    env_file: .env
+    environment:
+      ZMUSTR_REDIS: redis://redis:6379
+      ZMUSTR_DATABASE: postgres://zmustr:${POSTGRES_PASSWORD}@postgres/zmustr
+    volumes:
+      - ./service.toml:/etc/zmustr/service.toml:ro
+      # one file per game, read again when they change
+      - ./games:/etc/zmustr/games:ro
+    depends_on:
+      redis: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  redis:
+    image: valkey/valkey:9-alpine
+    # what is in it only matters for minutes, but a restart should not empty it
+    command: valkey-server --appendonly yes --appendfsync everysec
+    volumes: [redis:/data]
+    healthcheck: { test: [CMD, valkey-cli, ping], interval: 2s, retries: 15 }
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: zmustr
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [postgres:/var/lib/postgresql]
+    healthcheck: { test: [CMD, pg_isready, -U, zmustr], interval: 2s, retries: 15 }
+    restart: unless-stopped
+
+volumes:
+  redis:
+  postgres:
