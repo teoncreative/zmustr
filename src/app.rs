@@ -5,7 +5,7 @@ use crate::{
     db::Db,
     games::Games,
     protocol::{Code, Reason, ServerMessage},
-    relay::Relay,
+    relay::{self, Relay},
     store::{Presence, Store},
 };
 use arc_swap::ArcSwap;
@@ -45,6 +45,8 @@ pub struct App {
     pub http: reqwest::Client,
     /// Refreshed in the background.
     pub relays: ArcSwap<Vec<Relay>>,
+    /// The part of them that is configured.
+    pub fixed_relays: ArcSwap<Vec<Relay>>,
     /// Instances that know each game, refreshed in the background.
     pub peers: ArcSwap<HashMap<String, Vec<String>>>,
     /// Cancelled when the instance is told to stop.
@@ -67,7 +69,10 @@ impl App {
         store: Store,
         db: Option<Db>,
     ) -> Arc<Self> {
-        let relays = ArcSwap::from_pointee(config.relays.clone());
+        // names take a moment, see worker::look_up_relays
+        let numeric = |r: &relay::FixedRelay| r.address.parse().ok().map(|a| r.at(a));
+        let fixed: Vec<Relay> = config.relays.iter().filter_map(numeric).collect();
+        let relays = ArcSwap::from_pointee(fixed.clone());
         Arc::new(Self {
             config,
             secrets,
@@ -76,6 +81,7 @@ impl App {
             db,
             http: reqwest::Client::new(),
             relays,
+            fixed_relays: ArcSwap::from_pointee(fixed),
             peers: ArcSwap::default(),
             stopping: CancellationToken::new(),
             connections: Mutex::default(),

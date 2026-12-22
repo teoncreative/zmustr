@@ -4,6 +4,7 @@
 //! peer binds with, so any instance can hand out any relay.
 
 use crate::{keys::Keys, protocol::RelayTicket};
+use anyhow::Context;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -23,6 +24,38 @@ pub struct Relay {
     /// Pairs it is carrying, as it last reported.
     #[serde(default)]
     pub load: u32,
+}
+
+/// A relay out of the configuration, always taken to be there.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FixedRelay {
+    pub id: String,
+    /// Host and port. Names are looked up again every minute.
+    pub address: String,
+    #[serde(default)]
+    pub region: String,
+}
+
+impl FixedRelay {
+    /// `id@host:port`
+    pub fn parse(text: &str) -> anyhow::Result<Self> {
+        let parts = text.trim().split_once('@').filter(|(id, _)| !id.is_empty());
+        let (id, address) = parts.context("a relay is written id@host:port")?;
+        let port = address.rsplit_once(':').and_then(|(_, port)| port.parse::<u16>().ok());
+        anyhow::ensure!(port.is_some_and(|p| p != 0), "{address} has no port");
+        Ok(Self { id: id.into(), address: address.into(), region: String::new() })
+    }
+
+    pub fn at(&self, address: SocketAddr) -> Relay {
+        Relay { id: self.id.clone(), address, region: self.region.clone(), load: 0 }
+    }
+
+    /// IPv4 if there is one, since znet connects peers over nothing else yet.
+    pub async fn resolve(&self) -> Option<Relay> {
+        let found: Vec<_> = tokio::net::lookup_host(&self.address).await.ok()?.collect();
+        found.iter().find(|a| a.is_ipv4()).or(found.first()).map(|a| self.at(*a))
+    }
 }
 
 /// What a token says. All numbers are big endian on the wire:
@@ -113,6 +146,16 @@ mod tests {
         };
         let hex: String = token.encode(&keys).iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(hex, include_str!("../tests/relay_token.hex").trim());
+    }
+
+    #[tokio::test]
+    async fn fixed_relays_are_parsed_and_looked_up() {
+        for broken in ["", "main", "main@", "@host:1", "main@host", "main@host:0", "main@host:x"] {
+            assert!(FixedRelay::parse(broken).is_err(), "{broken}");
+        }
+        let relay = FixedRelay::parse(" main@localhost:5002").unwrap().resolve().await.unwrap();
+        assert_eq!((relay.id.as_str(), relay.address), ("main", "127.0.0.1:5002".parse().unwrap()));
+        assert!(FixedRelay::parse("a@nowhere.invalid:1").unwrap().resolve().await.is_none());
     }
 
     #[test]

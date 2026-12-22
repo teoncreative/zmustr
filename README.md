@@ -5,22 +5,24 @@ Finds players for games that play peer to peer, introduces them to each other an
 One deployment serves any number of games. It scales by starting more instances.
 
 ```
-game --- HTTPS and WebSocket ---> haproxy ---> zmustr x N ---> Redis, Postgres
+game --- HTTPS and WebSocket ---> Caddy ---> zmustr x N ---> Redis, Postgres
 game --- UDP ---> relays, one public address each
 game <== peer to peer, direct or through a relay ==> game
 ```
 
 ## Run it
 
+[deploy](deploy) is a server that needs nothing but Docker, a domain and three open ports. It runs the service, a relay, and Caddy, which gets the certificate:
+
 ```bash
 cd deploy
-./setup.sh mm.example.com                       # secrets and a certificate for testing
-docker compose up -d --scale zmustr=3
+nano settings.env                               # the domain
+bash start.sh
 ```
 
-Relays go on machines of their own, see [deploy/relay](deploy/relay). Without one, players whose routers do not let them connect directly cannot play together.
+[deploy/README.md](deploy/README.md) has the details, and [deploy/relay](deploy/relay) is for relays on other machines.
 
-Put a real certificate into `certs/site.pem`. Without Docker, `zmustr serve` needs `ZMUSTR_KEYS` (from `zmustr keygen`) and a Redis. Postgres is optional and keeps bans and match history.
+Without Docker, `zmustr serve` needs `ZMUSTR_KEYS` (from `zmustr keygen`) and a Redis. Postgres is optional and keeps bans and match history. Without a relay, players whose routers do not let them connect directly cannot play together.
 
 ## Add a game
 
@@ -63,7 +65,7 @@ Measured on one 32 core machine with bots, haproxy, Valkey and the instances all
 ```bash
 tests/run.sh                                    # needs redis-server or valkey-server, and Postgres
 cargo build --release --bins --examples
-tests/cluster.sh 3 --players 5000               # real instances behind haproxy
+tests/cluster.sh 3 --players 5000               # real instances behind Caddy
 KILL_AFTER=8 tests/cluster.sh 3 --queue pairs --pairs --players 2000 --second-half-after 14
 ```
 

@@ -81,11 +81,10 @@ impl World {
     }
 
     async fn start(&self) -> Instance {
-        let relay = |id: &str, ip: u8| zmustr::relay::Relay {
+        let relay = |id: &str, ip: u8| zmustr::relay::FixedRelay {
             id: id.into(),
-            address: SocketAddr::from(([203, 0, 113, ip], 5002)),
+            address: format!("203.0.113.{ip}:5002"),
             region: "eu".into(),
-            load: 0,
         };
         let config = Config {
             redis: self.redis.clone(),

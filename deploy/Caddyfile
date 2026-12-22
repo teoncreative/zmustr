@@ -1,0 +1,24 @@
+{
+	servers {
+		# who may say which address a player has
+		trusted_proxies static {$TRUSTED_PROXIES}
+	}
+}
+
+{$SITE} {
+	reverse_proxy {
+		# all instances, asked from Docker so they can come and go
+		dynamic a {
+			name zmustr
+			port 8080
+			refresh 2s
+		}
+		lb_policy least_conn
+		# an instance that is gone costs a player nothing but this
+		lb_try_duration 5s
+		fail_duration 5s
+		transport http {
+			dial_timeout 1s
+		}
+	}
+}

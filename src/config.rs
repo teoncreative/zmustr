@@ -1,7 +1,7 @@
 //! Settings of the service itself. Games are configured in their own files, and
 //! secrets only come from the environment.
 
-use crate::{keys::Keys, relay::Relay};
+use crate::{keys::Keys, relay::FixedRelay};
 use anyhow::{Context, Result};
 use ipnet::IpNet;
 use serde::Deserialize;
@@ -21,8 +21,8 @@ pub struct Config {
     pub database: String,
     /// Proxies whose `X-Forwarded-For` is believed.
     pub trusted_proxies: Vec<IpNet>,
-    /// Relays that do not report themselves.
-    pub relays: Vec<Relay>,
+    /// Relays that do not report themselves. `ZMUSTR_RELAYS` adds more.
+    pub relays: Vec<FixedRelay>,
     /// Only tests change it.
     pub steam_url: String,
     pub tuning: Tuning,
@@ -112,6 +112,9 @@ impl Config {
         }
         if let Some(url) = variable("ZMUSTR_DATABASE") {
             config.database = url;
+        }
+        for relay in variable("ZMUSTR_RELAYS").iter().flat_map(|v| v.split(',')) {
+            config.relays.push(FixedRelay::parse(relay).context("ZMUSTR_RELAYS")?);
         }
         Ok(config)
     }

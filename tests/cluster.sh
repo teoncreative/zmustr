@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs real instances behind haproxy, with the shipped configuration, and sends
+# Runs real instances behind Caddy, with the shipped configuration, and sends
 # simulated players at them. Arguments: instances, then options for the bots.
 # KILL_AFTER=seconds kills one instance the hard way in between, KILL_WITH=TERM
 # asks it to stop instead.
@@ -37,15 +37,15 @@ login_per_minute = 1000000
 C
     target/release/zmustr serve --config "$work/$i.toml" > "$work/$i.log" 2>&1 &
     first=${first:-$!}
-    servers+="    server instance$i 127.0.0.1:$((port + 10 * i))"$'\n'
+    servers+=" 127.0.0.1:$((port + 10 * i))"
 done
-# plain HTTP on one port, no Docker, and all players may share one address
-sed -e "s/bind :80$/bind 127.0.0.1:$((port + 1))/" -e '/bind :443/d' -e '/redirect scheme/d' \
-    -e '/^    user /d' -e '/^    group /d' -e '/http-request deny/d' \
-    -e '/^resolvers/,/^$/d' -e '/server-template/d' deploy/haproxy.cfg > "$work/haproxy.cfg"
-printf '%s' "$servers" >> "$work/haproxy.cfg"
-haproxy -c -f "$work/haproxy.cfg" > /dev/null
-haproxy -f "$work/haproxy.cfg" > "$work/haproxy.log" 2>&1 &
+# no Docker to ask for the instances, and no domain
+sed -e "s|dynamic a {|to$servers|" -e '/name zmustr/d' -e '/port 8080/d' -e '/refresh 2s/,/}/d' \
+    -e 's/^{$/{\n\tadmin off/' deploy/Caddyfile > "$work/Caddyfile"
+export SITE="http://127.0.0.1:$((port + 1))" TRUSTED_PROXIES=127.0.0.1/32 XDG_DATA_HOME=$work
+caddy validate --config "$work/Caddyfile" --adapter caddyfile > "$work/caddy.log" 2>&1 ||
+    { cat "$work/caddy.log"; exit 1; }
+caddy run --config "$work/Caddyfile" --adapter caddyfile > "$work/caddy.log" 2>&1 &
 ready=0
 until [[ $ready -ge 5 ]]; do
     sleep .3
@@ -60,5 +60,5 @@ for i in $(seq "$instances"); do
     curl -s "http://127.0.0.1:$((port + 10 * i + 1))/metrics" 2> /dev/null |
         awk '/^zmustr_matches_total/ {n += $NF} END {printf "%d matches started\n", n}' || echo gone
 done
-grep -hoE " (4|5)[0-9]{2} .* [A-Zs][A-Za-z-]{3} " "$work/haproxy.log" | awk '{print "haproxy:", $1, $NF}' | sort | uniq -c || true
+grep -oE '"level":"error".*' "$work/caddy.log" | grep -oE '"msg":"[^"]*"|"error":"[^"]{0,90}' | sed "s/127.0.0.1:[0-9]*/ADDRESS/g" | sort | uniq -c | sort -rn | head -4 || true
 grep -hE "ERROR|Error|panicked|Caused" "$work"/*.log | cut -c1-200 | sort | uniq -c | sort -rn | head -5 || true

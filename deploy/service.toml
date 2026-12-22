@@ -1,14 +1,7 @@
-# Settings of the service. Every one is optional, see src/config.rs. Secrets are
-# in .env, games in games/.
+# Settings of the service, all optional. See src/config.rs in zmustr.
 listen = "0.0.0.0:8080"
 internal_listen = "0.0.0.0:9090"
 games = "/etc/zmustr/games"
 
-# haproxy, inside Docker's network. Only its word on client addresses counts.
+# Caddy, inside Docker's network. Only its word on player addresses counts.
 trusted_proxies = ["172.16.0.0/12", "192.168.0.0/16", "10.0.0.0/8"]
-
-# Relays that do not report themselves:
-# [[relays]]
-# id = "eu-1"
-# address = "203.0.113.10:5002"
-# region = "eu"

@@ -25,7 +25,8 @@ const CHECKED_PER_ROUND: usize = 500;
 const AWAY_FOR: Duration = Duration::from_secs(1);
 
 pub fn spawn(app: &Arc<App>) {
-    let (a, b, c) = (app.clone(), app.clone(), app.clone());
+    let (a, b, c, d) = (app.clone(), app.clone(), app.clone(), app.clone());
+    tokio::spawn(async move { d.stopping.clone().run_until_cancelled(look_up_relays(&d)).await });
     tokio::spawn(async move { a.stopping.clone().run_until_cancelled(listen(&a)).await });
     tokio::spawn(async move { b.stopping.clone().run_until_cancelled(housekeeping(&b)).await });
     tokio::spawn(async move {
@@ -60,6 +61,30 @@ async fn listen(app: &App) {
     }
 }
 
+/// Configured relays can have a name whose address changes.
+async fn look_up_relays(app: &App) {
+    if app.config.relays.iter().all(|r| r.address.parse::<std::net::SocketAddr>().is_ok()) {
+        return;
+    }
+    loop {
+        let before = app.fixed_relays.load_full();
+        let mut found = Vec::new();
+        for relay in &app.config.relays {
+            match relay
+                .resolve()
+                .await
+                .or_else(|| before.iter().find(|b| b.id == relay.id).cloned())
+            {
+                Some(relay) => found.push(relay),
+                None => tracing::warn!("relay {}: {} cannot be looked up", relay.id, relay.address),
+            }
+        }
+        let all = found.len() == app.config.relays.len();
+        app.fixed_relays.store(Arc::new(found));
+        tokio::time::sleep(Duration::from_secs(if all { 60 } else { 5 })).await;
+    }
+}
+
 async fn housekeeping(app: &App) {
     let mut stamp = app.games.stamp();
     loop {
@@ -74,7 +99,8 @@ async fn housekeeping(app: &App) {
         match app.store.relays().await {
             Ok(mut relays) => {
                 let known: HashSet<_> = relays.iter().map(|r| r.id.clone()).collect();
-                relays.extend(app.config.relays.iter().filter(|r| !known.contains(&r.id)).cloned());
+                let fixed = app.fixed_relays.load();
+                relays.extend(fixed.iter().filter(|r| !known.contains(&r.id)).cloned());
                 metrics::gauge!("zmustr_relays").set(relays.len() as f64);
                 app.relays.store(Arc::new(relays));
             }

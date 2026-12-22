@@ -1,23 +1,31 @@
-# docker compose up -d --scale zmustr=3
+# start.sh runs this. It makes .env out of settings.env and secrets.env.
 services:
-  haproxy:
-    image: haproxy:3.2-alpine
-    user: root
-    ports: ["80:80", "443:443"]
+  # HTTPS with a certificate it gets and renews by itself
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SITE: ${SITE:?set DOMAIN in settings.env and run start.sh}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
     volumes:
-      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-      - ./certs:/etc/haproxy/certs:ro
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
     depends_on: [zmustr]
     restart: unless-stopped
 
   zmustr:
-    image: ${ZMUSTR_IMAGE:-zmustr}
-    build: ..
+    build: ${ZMUSTR_SOURCE:-..}
+    image: zmustr
     command: serve --config /etc/zmustr/service.toml
+    deploy:
+      replicas: ${INSTANCES:-2}
     env_file: .env
     environment:
       ZMUSTR_REDIS: redis://redis:6379
       ZMUSTR_DATABASE: postgres://zmustr:${POSTGRES_PASSWORD}@postgres/zmustr
+      ZMUSTR_RELAYS: main@${RELAY_HOST}:${RELAY_PORT:-5002}
     volumes:
       - ./service.toml:/etc/zmustr/service.toml:ro
       # one file per game, read again when they change
@@ -26,6 +34,19 @@ services:
       redis: { condition: service_healthy }
       postgres: { condition: service_healthy }
     stop_grace_period: 15s
+    restart: unless-stopped
+
+  # carries players who cannot connect directly, and tells all their address
+  relay:
+    build:
+      context: ${ZNET_SOURCE:-https://github.com/teoncreative/znet.git#ffe8ad44e6391e7504b0c75bd9773b960d1f3f2f}
+      dockerfile: traversal-server/Dockerfile
+    image: znet-traversal
+    # Docker's own network would hide the players' addresses from it
+    network_mode: host
+    command: ["--id", "main", "--port", "${RELAY_PORT:-5002}"]
+    environment:
+      ZNET_RELAY_KEYS: ${ZMUSTR_RELAY_KEYS}
     restart: unless-stopped
 
   redis:
@@ -46,5 +67,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  caddy:
   redis:
   postgres:
