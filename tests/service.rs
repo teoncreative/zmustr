@@ -487,6 +487,36 @@ async fn a_lost_connection_picks_up_where_it_was() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_rejoin_can_name_who_is_missing() {
+    let world = world!();
+    let one = world.start().await;
+    let mut players = one.players(3).await;
+    assert_eq!(players[0].ask(json!({"type": "create_lobby"})).await, "ok");
+    let code = players[0].wait_for("lobby").await["code"].clone();
+    for player in &mut players[1..] {
+        assert_eq!(player.ask(json!({"type": "join_lobby", "code": code})).await, "ok");
+    }
+    assert_eq!(players[0].ask(json!({"type": "start_lobby"})).await, "ok");
+    let mut host = String::new();
+    let mut id = Value::Null;
+    for player in &mut players {
+        let matched = player.wait_for("matched").await;
+        host = matched["host"].as_str().unwrap().to_string();
+        id = matched["match"].clone();
+    }
+    let at = players.iter().position(|p| p.id == host).unwrap();
+    let mut owner = players.remove(at);
+    let (mut b, mut c) = (players.remove(0), players.remove(0));
+    owner.say(json!({"type": "rejoin", "match": id, "peers": [b.id]})).await;
+    let peers = |message: &Value| -> Vec<String> {
+        Player::offers(message).into_iter().map(|o| o.peer).collect()
+    };
+    assert_eq!(peers(&owner.wait_for("offers").await), [b.id.clone()]);
+    assert_eq!(peers(&b.wait_for("offers").await), [host]);
+    assert!(timeout(Duration::from_millis(300), c.wait_for("offers")).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn whoever_stays_away_is_let_go() {
     let mut world = world!();
     world.grace = 1;

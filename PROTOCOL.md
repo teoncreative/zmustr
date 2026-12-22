@@ -45,7 +45,7 @@ Any request may carry an `id`, a number. Its answer, `{"type": "ok", "id"}` or `
 | `kick` | `player` | Owner |
 | `start_lobby` | | Owner. Goes straight into a match |
 | `report` | `match`, `peer`, `path` | `direct`, `relayed` or `failed`, once per peer |
-| `rejoin` | `match` | Fresh offers after a reconnect. Send `gathered` first |
+| `rejoin` | `match`, `peers` | Fresh offers after a reconnect. Send `gathered` first. `peers` names the ones that are missing, so that connections that work are left alone; without it everybody gets one |
 | `leave_match` | | For good. Needed before the next search |
 | `finish_match` | `match`, `result` | Host. Ends it for everybody |
 | `ping` | | Answered with `pong` |

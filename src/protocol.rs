@@ -158,6 +158,9 @@ pub enum ClientMessage {
     /// Asks for fresh offers after a reconnect. Send `gathered` first.
     Rejoin {
         r#match: String,
+        /// Only these players, so that working connections stay. Empty for all.
+        #[serde(default)]
+        peers: Vec<String>,
     },
     LeaveMatch,
     /// Host only. Ends the match for everybody.

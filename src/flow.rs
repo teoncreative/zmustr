@@ -571,12 +571,19 @@ impl Caller<'_> {
     }
 
     /// Fresh offers for this player and everybody it plays with.
-    pub async fn rejoin(&self, id: &str) -> Done {
+    pub async fn rejoin(&self, id: &str, peers: &[String]) -> Done {
         let record = self.current_match(id).await?;
         let inside = self.app.store.inside(self.id(), id).await.map_err(down)?;
         let found = gathered(self.app, self.id(), &inside).await?;
+        let wanted = |player: &String| peers.is_empty() || peers.contains(player);
         let messages = offers(self.app, self.game, &record, &found, Some(self.player))
             .into_iter()
+            .map(|(player, mut offers)| {
+                // each pair has this player on one side
+                offers.retain(|o| wanted(if player == self.player { &o.peer } else { &player }));
+                (player, offers)
+            })
+            .filter(|(_, offers)| !offers.is_empty())
             .map(|(player, offers)| {
                 (player, ServerMessage::Offers { r#match: id.to_string(), offers })
             })

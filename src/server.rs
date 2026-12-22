@@ -427,7 +427,7 @@ impl Session<'_> {
             ClientMessage::Report { r#match, peer, path } => {
                 caller.report(&r#match, &peer, path).await
             }
-            ClientMessage::Rejoin { r#match } => caller.rejoin(&r#match).await,
+            ClientMessage::Rejoin { r#match, peers } => caller.rejoin(&r#match, &peers).await,
             ClientMessage::LeaveMatch => caller.leave_match().await,
             ClientMessage::FinishMatch { r#match, result } => {
                 caller.finish_match(&r#match, result).await
