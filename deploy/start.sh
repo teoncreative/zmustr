@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Starts the server, or updates it after something here changed.
+# With --behind-proxy another web server on this machine does HTTPS. Needed once.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -33,6 +34,24 @@ touch local.env
 setting() { cat settings.env local.env | sed -n "s/^$1=//p" | tail -1 | tr -d '\r'; }
 domain=$(setting DOMAIN)
 [[ -n $domain ]] || fail "Set DOMAIN in settings.env"
+case "${1:-}" in
+    "") ;;
+    --behind-proxy)
+        [[ -n $(setting SITE) ]] || cat >> local.env << 'S'
+# Another web server does HTTPS and passes the domain on to HTTP_PORT
+SITE=:80
+HTTP_PORT=127.0.0.1:8090
+HTTPS_PORT=127.0.0.1:8493
+TRUSTED_PROXIES=private_ranges
+S
+        ;;
+    *) fail "Usage: bash start.sh [--behind-proxy]" ;;
+esac
+taken() { (exec 3<> "/dev/tcp/127.0.0.1/$1") 2> /dev/null; }
+if [[ -z $(setting SITE)$(setting HTTPS_PORT) ]] && [[ -z $(docker compose ps -q caddy 2> /dev/null) ]] &&
+    { taken 80 || taken 443; }; then
+    fail "Another web server already uses port 80 or 443. To run behind it: bash start.sh --behind-proxy"
+fi
 (
     umask 077
     {
@@ -60,6 +79,10 @@ echo "Waiting for $url"
 for _ in $(seq 45); do
     if curl -fsS --max-time 5 "$url/readyz" > /dev/null 2>&1; then
         echo "The service is up."
+        if [[ -n $(setting SITE) ]] && ! curl -fsS --max-time 5 "https://$domain/readyz" > /dev/null 2>&1; then
+            echo "https://$domain does not lead here yet. For Caddy, add this to its Caddyfile and reload it:"
+            printf '\n%s {\n\treverse_proxy %s\n}\n\n' "$domain" "$(setting HTTP_PORT)"
+        fi
         docker compose logs relay 2> /dev/null | grep -q "server up" ||
             echo "The relay is not, see: docker compose logs relay"
         exit 0

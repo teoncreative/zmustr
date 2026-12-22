@@ -35,14 +35,13 @@ Settings for one machine go into a file `local.env` next to `settings.env`. Run 
 RELAY_HOST=203.0.113.10
 ```
 
-**Another web server already has port 80 and 443:** let that one handle HTTPS and pass the domain on to `127.0.0.1:8090`, WebSockets included.
+**Another web server already has port 80 and 443:** let it handle HTTPS.
 
+```bash
+bash start.sh --behind-proxy
 ```
-SITE=:80
-HTTP_PORT=127.0.0.1:8090
-HTTPS_PORT=127.0.0.1:8493
-TRUSTED_PROXIES=private_ranges
-```
+
+That listens on `127.0.0.1:8090` only and prints what to add to a Caddyfile. Other web servers have to pass on WebSockets and `X-Forwarded-For`. If yours runs in Docker, it cannot reach `127.0.0.1`: change `HTTP_PORT` in `local.env` to `172.17.0.1:8090`.
 
 ## Look after it
 
