@@ -311,7 +311,9 @@ impl Session<'_> {
         let (app, id, player) = (self.app, &self.hello.game.game, &self.hello.player);
         let before = app.store.arrive(id, player, self.connection).await.map_err(down)?;
         app.push(&before, Push::Close(Reason::Replaced)).await.map_err(down)?;
-        self.caller().welcome().await
+        let window = app.config.tuning.rejoin_window_s;
+        let kept = app.store.keep_place(id, player, window).await.map_err(down)?;
+        self.caller().welcome(kept).await
     }
 
     /// Returns whether the player may still come back.
@@ -354,7 +356,8 @@ impl Session<'_> {
                         return true;
                     }
                     let (id, player) = (&self.hello.game.game, &self.hello.player);
-                    match self.app.store.refresh(id, player, self.connection).await {
+                    let window = tuning.rejoin_window_s;
+                    match self.app.store.refresh(id, player, self.connection, window).await {
                         Ok(true) => {}
                         Ok(false) => return false,
                         Err(error) => {

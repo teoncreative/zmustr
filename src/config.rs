@@ -35,8 +35,10 @@ pub struct Tuning {
     pub match_every_ms: u64,
     /// Possible partners considered for each player in one look.
     pub match_effort: usize,
-    /// How long a lost connection keeps its search, lobby and match.
+    /// How long a lost connection keeps its search and lobby.
     pub reconnect_grace_s: u64,
+    /// How long it keeps the place in a match. Longer than a few heartbeats.
+    pub rejoin_window_s: u64,
     pub login_per_minute: u64,
     pub messages_per_second: f64,
     pub message_burst: f64,
@@ -50,6 +52,7 @@ impl Default for Tuning {
             match_every_ms: 250,
             match_effort: 1000,
             reconnect_grace_s: 30,
+            rejoin_window_s: 120,
             login_per_minute: 30,
             messages_per_second: 5.0,
             message_burst: 30.0,

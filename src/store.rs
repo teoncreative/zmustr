@@ -104,13 +104,14 @@ macro_rules! script {
 }
 
 // Puts back what Redis lost, in a failover for example.
-// KEYS presence  ARGV value, ttl
+// KEYS presence, place  ARGV value, ttl, window
 script!(
     REFRESH,
     "
 local now = redis.call('GET', KEYS[1])
 if now and now ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+redis.call('SET', KEYS[2], 1, 'EX', ARGV[3])
 return 1"
 );
 
@@ -275,6 +276,11 @@ fn player_key(game: &str, player: &str) -> String {
     key(game, &format!("player:{player}"))
 }
 
+/// There as long as a place in a match is kept for the player.
+fn place_key(game: &str, player: &str) -> String {
+    key(game, &format!("place:{player}"))
+}
+
 fn queue_key(game: &str, split: &str) -> String {
     key(game, &format!("queue:{split}"))
 }
@@ -331,10 +337,39 @@ impl Store {
     }
 
     /// False once the player is connected somewhere else.
-    pub async fn refresh(&self, game: &str, player: &str, conn: &str) -> Result<bool> {
+    pub async fn refresh(
+        &self,
+        game: &str,
+        player: &str,
+        conn: &str,
+        window_s: u64,
+    ) -> Result<bool> {
         let mut call = REFRESH.key(key(game, &format!("here:{player}")));
-        call.arg(self.here(conn)).arg(PRESENCE_MS);
+        call.key(place_key(game, player));
+        call.arg(self.here(conn)).arg(PRESENCE_MS).arg(window_s);
         Ok(call.invoke_async::<i64>(&mut self.con()).await? == 1)
+    }
+
+    /// Keeps the place in a match from now on. False when the player was away for too long.
+    pub async fn keep_place(&self, game: &str, player: &str, window_s: u64) -> Result<bool> {
+        let before: Option<String> = redis::cmd("SET")
+            .arg(place_key(game, player))
+            .arg(1)
+            .arg("EX")
+            .arg(window_s)
+            .arg("GET")
+            .query_async(&mut self.con())
+            .await?;
+        Ok(before.is_some())
+    }
+
+    /// Whether any of them is here or may still come back.
+    pub async fn any_place(&self, game: &str, players: &[&String]) -> Result<bool> {
+        if players.is_empty() {
+            return Ok(false);
+        }
+        let keys: Vec<String> = players.iter().map(|p| place_key(game, p)).collect();
+        Ok(self.con().exists::<_, i64>(keys).await? > 0)
     }
 
     pub async fn depart(

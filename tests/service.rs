@@ -43,6 +43,7 @@ struct World {
     keys: String,
     relay_keys: String,
     grace: u64,
+    window: u64,
     database: Option<String>,
     steam_url: String,
 }
@@ -75,6 +76,7 @@ impl World {
             keys: Keys::generate(1),
             relay_keys: Keys::generate(1),
             grace: 30,
+            window: 120,
             database: None,
             steam_url: String::new(),
         })
@@ -94,6 +96,7 @@ impl World {
             tuning: Tuning {
                 match_every_ms: 40,
                 reconnect_grace_s: self.grace,
+                rejoin_window_s: self.window,
                 login_per_minute: 1000,
                 ..Default::default()
             },
@@ -483,6 +486,52 @@ async fn a_lost_connection_picks_up_where_it_was() {
     assert_eq!(Player::offers(&third.wait_for("offers").await)[0].peer, b.id);
     let offers = Player::offers(&b.wait_for("offers").await);
     assert_eq!(offers[0].candidates[0].address, "198.51.100.77:4000".parse().unwrap());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_is_held_in_a_match_the_others_left() {
+    let world = world!();
+    let one = world.start().await;
+    let mut players = one.players(2).await;
+    let mut b = players.pop().unwrap();
+    let mut a = players.pop().unwrap();
+    for player in [&mut a, &mut b] {
+        player.find("duo").await;
+    }
+    a.wait_for("matched").await;
+    b.wait_for("matched").await;
+    // the game of a is closed in the match, and b leaves it the right way
+    a.socket.close(None).await.ok();
+    assert_eq!(b.ask(json!({"type": "leave_match"})).await, "ok");
+    let mut again = one.join_as(&a.key, "1.0").await;
+    assert_eq!(again.welcome["match"], Value::Null);
+    assert_eq!(again.ask(json!({"type": "create_lobby"})).await, "ok");
+    let code = again.wait_for("lobby").await["code"].clone();
+    assert_eq!(b.ask(json!({"type": "join_lobby", "code": code})).await, "ok");
+    assert_eq!(again.ask(json!({"type": "start_lobby"})).await, "ok");
+    again.wait_for("matched").await;
+    b.wait_for("matched").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_in_a_match_is_not_kept_forever() {
+    let mut world = world!();
+    world.window = 1;
+    let (one, two) = (world.start().await, world.start().await);
+    let mut players = one.players(2).await;
+    let mut b = players.pop().unwrap();
+    let mut a = players.pop().unwrap();
+    for player in [&mut a, &mut b] {
+        player.find("duo").await;
+    }
+    a.wait_for("matched").await;
+    b.wait_for("matched").await;
+    a.socket.close(None).await.ok();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // b did not leave, but a was away for too long. No instance has to remember that
+    let mut again = two.join_as(&a.key, "1.0").await;
+    assert_eq!(again.welcome["match"], Value::Null);
+    assert_eq!(again.ask(json!({"type": "find", "queue": "duo"})).await, "ok");
 }
 
 #[tokio::test(flavor = "multi_thread")]

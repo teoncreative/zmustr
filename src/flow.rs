@@ -618,8 +618,9 @@ impl Caller<'_> {
 
     // Coming and going
 
-    /// What a returning player was in the middle of.
-    pub async fn welcome(&self) -> Result<ServerMessage, Code> {
+    /// What a returning player was in the middle of. The match only if its place was `kept`
+    /// and somebody is left to play with, or it would stand in the way of the next one.
+    pub async fn welcome(&self, kept: bool) -> Result<ServerMessage, Code> {
         let store = &self.app.store;
         let state = store.player(self.id(), self.player).await.map_err(down)?;
         let searching = match state.ticket {
@@ -638,7 +639,13 @@ impl Caller<'_> {
             None => None,
         };
         let r#match = match &state.r#match {
-            Some(id) => store.match_record(self.id(), id).await.map_err(down)?.map(|r| r.info),
+            Some(id) if kept && self.has_company(id).await? => {
+                store.match_record(self.id(), id).await.map_err(down)?.map(|r| r.info)
+            }
+            Some(id) => {
+                store.leave_match(self.id(), id, self.player).await.map_err(down)?;
+                None
+            }
             None => None,
         };
         Ok(ServerMessage::Welcome {
@@ -650,7 +657,14 @@ impl Caller<'_> {
         })
     }
 
-    /// The player did not come back in time. A match stays open for a rejoin.
+    /// Whether anybody else is in the match, or may still come back to it.
+    async fn has_company(&self, id: &str) -> Result<bool, Code> {
+        let inside = self.app.store.inside(self.id(), id).await.map_err(down)?;
+        let others: Vec<&String> = inside.iter().filter(|p| *p != self.player).collect();
+        self.app.store.any_place(self.id(), &others).await.map_err(down)
+    }
+
+    /// The player did not come back in time. A match stays open longer for a rejoin.
     pub async fn give_up(&self) -> Done {
         if let Some(ticket) = self.ticket().await? {
             end_search(self.app, self.id(), &ticket, Reason::PartyChanged).await?;
